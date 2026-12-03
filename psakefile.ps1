@@ -1,6 +1,10 @@
 Properties {
-	$ProjectRoot = Resolve-Path $PSScriptRoot
-	$ModuleRoot = (Get-ChildItem -Recurse -Filter *.psm1 | Select-Object -First 1).DirectoryName
+	$ProjectRoot = (Resolve-Path $PSScriptRoot).Path
+	$ModuleName = 'PS-WindowsInstaller'
+	$ModuleRoot = Join-Path $ProjectRoot $ModuleName
+	$OutputRoot = Join-Path $ProjectRoot 'Output'
+	$OutputModuleRoot = Join-Path $OutputRoot $ModuleName
+	$Repository = 'PSGallery'
 }
 
 TaskSetup {
@@ -11,86 +15,121 @@ Task Default -depends Test
 
 Task Init {
 	Set-Location $ProjectRoot
-	Set-BuildEnvironment
+	Set-BuildEnvironment -Force
 	"Build System Details:"
 	Get-Item ENV:BH*
 }
 
 Task Test -depends Init {
-	# Pester
-	Import-Module Pester
-	$PesterConf = [PesterConfiguration]@{
-		Run        = @{
-			Path     = "$ProjectRoot\Tests"
-			PassThru = $true
-		}
-		TestResult = @{
-			Enabled      = $true
-			OutputPath   = ("{0}\Unit.Tests.xml" -f $ProjectRoot)
-			OutputFormat = "NUnitXml"
-		}
-	}
-	$TestResults = Invoke-Pester -Configuration $PesterConf
-	If ($TestResults.FailedCount -gt 0) {
-		Write-Error "Failed '$($TestResults.FailedCount)' tests, build failed" -ErrorAction Stop
+	if (-not (Test-Path $OutputRoot)) {
+		$null = New-Item -Path $OutputRoot -ItemType Directory
 	}
 
 	# PSScriptAnalyzer
-	Invoke-ScriptAnalyzer -Path (Join-Path $ModuleRoot *.ps1) -Recurse -OutVariable issues
-	$errors = $issues.Where({ $_.Severity -eq 'Error' })
-	$warnings = $issues.Where({ $_.Severity -eq 'Warning' })
-	if ($errors) {
-		Write-Error "There were $($errors.Count) errors and $($warnings.Count) warnings total." -ErrorAction Stop
-	} else {
-		Write-Output "There were $($errors.Count) errors and $($warnings.Count) warnings total."
+	Import-Module PSScriptAnalyzer
+	$issues = @(Invoke-ScriptAnalyzer -Path $ModuleRoot -Recurse -Settings (Join-Path $ProjectRoot 'PSScriptAnalyzerSettings.psd1'))
+	$errors = @($issues | Where-Object { $_.Severity -eq 'Error' })
+	$warnings = @($issues | Where-Object { $_.Severity -eq 'Warning' })
+	if ($issues.Count -gt 0) {
+		$issues | Format-Table -Property Severity, RuleName, ScriptName, Line, Message -AutoSize -Wrap | Out-String -Width 200 | Write-Output
+	}
+	if ($errors.Count -gt 0 -or $warnings.Count -gt 0) {
+		throw "ScriptAnalyzer found $($errors.Count) errors and $($warnings.Count) warnings, build failed."
+	}
+	Write-Output "ScriptAnalyzer: no errors or warnings."
+
+	# Pester
+	Import-Module Pester -MinimumVersion 5.0
+	$PesterConf = New-PesterConfiguration
+	$PesterConf.Run.Path = Join-Path $ProjectRoot 'Tests'
+	$PesterConf.Run.PassThru = $true
+	$PesterConf.Run.Throw = $true
+	$PesterConf.TestResult.Enabled = $true
+	$PesterConf.TestResult.OutputFormat = 'NUnitXml'
+	$PesterConf.TestResult.OutputPath = Join-Path $OutputRoot 'TestResults.xml'
+	$TestResults = Invoke-Pester -Configuration $PesterConf
+	if ($TestResults.Result -ne 'Passed' -or $TestResults.FailedCount -gt 0 -or $TestResults.FailedBlocksCount -gt 0 -or $TestResults.FailedContainersCount -gt 0) {
+		throw "Pester failed: $($TestResults.FailedCount) tests, $($TestResults.FailedBlocksCount) blocks, $($TestResults.FailedContainersCount) containers failed. Build failed."
 	}
 }
 
 Task Build -depends Test {
-	Write-Output "Updating Module Manifest:"
-	$ManifestData = Import-PowerShellDataFile -Path (Get-ChildItem -Path $ModuleRoot -Filter '*.psd1').FullName
+	# Stage a copy of the module; the source manifest is never modified.
+	if (Test-Path $OutputModuleRoot) {
+		Remove-Item -Path $OutputModuleRoot -Recurse -Force
+	}
+	$null = New-Item -Path $OutputModuleRoot -ItemType Directory -Force
+	Copy-Item -Path (Join-Path $ModuleRoot '*') -Destination $OutputModuleRoot -Recurse -Force
+	$Manifest = Join-Path $OutputModuleRoot "$ModuleName.psd1"
+
+	Write-Output "Updating Module Manifest: $Manifest"
 
 	# FunctionsToExport, AliasesToExport; from BuildHelpers
 	Write-Output "-Functions"
-	Set-ModuleFunction
+	Set-ModuleFunction -Name $Manifest
 	Write-Output "-Aliases"
-	Set-ModuleAlias
+	Set-ModuleAlias -Name $Manifest
 
-	# Version from Tag/CI
-	$pattern = '(\d+(\.\d+)+)?$'
-	if ($env:BHBranchName -match $pattern) {
-		[Version] $Ver = $Matches[0]
-	} else {
-		[Version] $Ver = Get-Metadata -Path $env:BHPSModuleManifest -PropertyName 'ModuleVersion'
+	# Determine ref (tag or branch)
+	$IsTag = $false
+	$RefName = $env:BHBranchName
+	if ($env:GITHUB_REF_TYPE) {
+		$RefName = $env:GITHUB_REF_NAME
+		$IsTag = ($env:GITHUB_REF_TYPE -eq 'tag')
 	}
-	if ($env:GITHUB_RUNNUMBER) {
-		$Build = $env:GITHUB_RUNNUMBER
-	} else {
-		$Build = $Env:BHBuildNumber
+
+	# Run number
+	$Build = 0
+	foreach ($candidate in @($env:GITHUB_RUN_NUMBER, $env:BHBuildNumber)) {
+		$parsed = 0
+		if ($candidate -and [int]::TryParse($candidate, [ref]$parsed)) {
+			$Build = $parsed
+			break
+		}
 	}
-	Update-Metadata -Path $env:BHPSModuleManifest -PropertyName 'ModuleVersion' -Value (@($Ver.Major, $Ver.Minor, $Build) -join '.')
-	Write-Output ("-Version {0}" -f $Ver.ToString())
+
+	# Version
+	if ($IsTag) {
+		if ($RefName -notmatch '^v?(\d+)\.(\d+)(?:\.(\d+))?$') {
+			throw "Tag '$RefName' does not match the expected version pattern (vMajor.Minor[.Patch])."
+		}
+		$patch = if ($Matches[3]) { $Matches[3] } else { $Build }
+		$NewVersion = [Version]('{0}.{1}.{2}' -f $Matches[1], $Matches[2], $patch)
+	} else {
+		[Version]$Base = (Import-PowerShellDataFile -Path $Manifest).ModuleVersion
+		$NewVersion = [Version]('{0}.{1}.{2}' -f $Base.Major, $Base.Minor, $Build)
+	}
+	Update-Metadata -Path $Manifest -PropertyName 'ModuleVersion' -Value $NewVersion.ToString()
+	Write-Output ("-Version {0}" -f $NewVersion.ToString())
 
 	# Prerelease
-	If ($env:BHBranchName -match 'tags') {
+	if ($IsTag) {
 		Write-Output "-Release Metadata"
-		# Remove "Prerelease" from Manifest
-		Set-Content -Path $env:BHPSModuleManifest -Value (Get-Content -Path $env:BHPSModuleManifest | Select-String -Pattern 'Prerelease' -NotMatch)
+		$content = Get-Content -Path $Manifest -Raw
+		$content = [regex]::Replace($content, '(?m)^[ \t]*Prerelease[ \t]*=[^\r\n]*\r?\n', '')
+		Set-Content -Path $Manifest -Value $content -NoNewline
 	} else {
-		Write-Output "-Prerelease Metadata"
-		# Update Prerelease Version
-		Update-Metadata -Path $env:BHPSModuleManifest -PropertyName Prerelease -Value "PRE$(($env:BHCommitHash).Substring(0,7))"
+		# PSGallery: ASCII alphanumeric only, must start with a letter
+		$suffix = if ($env:BHCommitHash) { $env:BHCommitHash } else { [string]$Build }
+		$suffix = ($suffix -replace '[^0-9A-Za-z]', '')
+		if ($suffix.Length -gt 7) { $suffix = $suffix.Substring(0, 7) }
+		$Pre = "pre$suffix"
+		Write-Output "-Prerelease Metadata: $Pre"
+		Update-Metadata -Path $Manifest -PropertyName 'Prerelease' -Value $Pre
 	}
+
+	$null = Test-ModuleManifest -Path $Manifest -ErrorAction Stop
 }
 
 Task Publish -depends Build {
-	$publishParams = @{
-		Path        = $ModuleRoot
-		NuGetApiKey = $env:NuGetApiKey
+	if ([string]::IsNullOrWhiteSpace($env:NuGetApiKey)) {
+		throw 'NuGetApiKey environment variable is empty; cannot publish.'
 	}
 
-	if ($Repository) {
-		$publishParams['Repository'] = $Repository
+	$publishParams = @{
+		Path        = $OutputModuleRoot
+		NuGetApiKey = $env:NuGetApiKey
+		Repository  = $Repository
 	}
 
 	Publish-Module @publishParams
