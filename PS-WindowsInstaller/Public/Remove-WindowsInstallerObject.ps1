@@ -1,20 +1,22 @@
 <#
 .SYNOPSIS
-Releases a COM object associated with the Windows Installer.
+Releases a Windows Installer COM object.
 
 .DESCRIPTION
-The Remove-WindowsInstallerObject function uses the .NET [System.Runtime.Interopservices.Marshal]::ReleaseComObject method
-to release a COM object associated with the Windows Installer. If no specific Installer object is provided, it creates a new
-COM object for WindowsInstaller.Installer and releases it.
+The Remove-WindowsInstallerObject function uses [System.Runtime.Interopservices.Marshal]::ReleaseComObject
+to release a COM object (Installer, Session, Database, View, Record, ...) obtained from the Windows Installer.
+Release errors are reported with Write-Warning rather than thrown.
 
-.PARAMETER Installer
-An optional parameter, which is a COM object of Windows Installer. If no object is passed, a new object is created and
-released.
+.PARAMETER InputObject
+The COM object to release. May be passed from the pipeline.
 
 .EXAMPLE
 Remove-WindowsInstallerObject -InputObject $myInstaller
 
 Releases the COM object referenced by $myInstaller.
+
+.EXAMPLE
+$Installer | Remove-WindowsInstallerObject
 
 .INPUTS
 [System.__ComObject]
@@ -39,8 +41,7 @@ function Remove-WindowsInstallerObject {
 				[System.Runtime.Interopservices.Marshal]::ReleaseComObject($InputObject) | Out-Null
 			}
 		} catch {
-			Write-Verbose $_
+			Write-Warning "Failed to release COM object: $_"
 		}
 	}
 }
-Export-ModuleMember -Function Remove-WindowsInstallerObject

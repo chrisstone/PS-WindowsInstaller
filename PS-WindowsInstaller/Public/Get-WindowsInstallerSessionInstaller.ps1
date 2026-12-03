@@ -20,7 +20,6 @@ function Get-WindowsInstallerSessionInstaller {
 	)
 
 	Process {
-		return $Session.GetType().InvokeMember('Installer', [System.Reflection.BindingFlags]::GetProperty, $null, $Session, $null)
+		return Invoke-WindowsInstallerComMember -InputObject $Session -Name 'Installer' -MemberType GetProperty
 	}
 }
-Export-ModuleMember -Function Get-WindowsInstallerSessionInstaller

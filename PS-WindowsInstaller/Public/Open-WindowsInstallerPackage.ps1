@@ -3,10 +3,13 @@
    Opens a Windows Installer package
 
 .DESCRIPTION
-   The function Open-WindowsInstallerPackage opens a Windows Installer package.
+   The function Open-WindowsInstallerPackage opens a Windows Installer package and returns a Session object.
 
 .PARAMETER PackagePath
-   The path to the Windows Installer package (.msi) file.
+   The path to the existing Windows Installer package (.msi) file.
+
+.PARAMETER Installer
+   A Windows Installer COM object. If not provided, a new one is created.
 
 .OUTPUTS
 	WindowsInstaller.Session object
@@ -18,7 +21,10 @@ function Open-WindowsInstallerPackage {
 	[CmdletBinding()]
 	param (
 		[Parameter(Mandatory = $true)]
-		[ValidateScript({ Test-Path -Path $_ -IsValid })]
+		[ValidateScript({
+				if (-not (Test-Path -LiteralPath $_ -PathType Leaf)) { throw "Package not found: '$_'" }
+				$true
+			})]
 		[string] $PackagePath,
 
 		[Parameter(Mandatory = $false)]
@@ -26,7 +32,7 @@ function Open-WindowsInstallerPackage {
 	)
 
 	Process {
-		return $Installer.GetType().InvokeMember('OpenPackage', [System.Reflection.BindingFlags]::InvokeMethod, $null, $Installer, $PackagePath)
+		return Invoke-WindowsInstallerComMember -InputObject $Installer -Name 'OpenPackage' -MemberType Method -ArgumentList @($PackagePath)
 	}
 
 	End {
@@ -35,4 +41,3 @@ function Open-WindowsInstallerPackage {
 		}
 	}
 }
-Export-ModuleMember -Function Open-WindowsInstallerPackage

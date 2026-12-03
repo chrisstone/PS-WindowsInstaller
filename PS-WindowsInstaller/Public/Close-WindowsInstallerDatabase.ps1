@@ -3,29 +3,43 @@
 Closes a Windows Installer Database.
 
 .DESCRIPTION
-The Close-WindowsInstallerDatabase function releases a COM object for a Windows Installer Database.
-This is necessary to free up system resources. The function currently does not handle committing changes to the database.
+The Close-WindowsInstallerDatabase function releases the COM object for each Windows Installer Database
+passed to it (including via the pipeline). Use -Commit to commit pending changes first (for databases opened writable).
 
 .PARAMETER Database
-Specifies the Windows Installer Database COM object to release. This parameter is mandatory.
+Specifies the Windows Installer Database COM object(s) to release. Mandatory.
+
+.PARAMETER Commit
+Calls Commit on each database before releasing it.
 
 .EXAMPLE
 $Database = Open-WindowsInstallerDatabase -DatabasePath "C:\Path\To\Database.msi"
 Close-WindowsInstallerDatabase -Database $Database
 
-This example opens a Windows Installer Database and then immediately closes it.
+Opens a Windows Installer Database and then closes it.
 
+.EXAMPLE
+Close-WindowsInstallerDatabase -Database $Database -Commit
+
+Commits changes to a writable database, then releases it.
 #>
 function Close-WindowsInstallerDatabase {
 	[CmdletBinding()]
 	param (
 		[Parameter(Mandatory = $true, ValueFromPipeline = $true)]
-		[System.__ComObject] $Database
+		[System.__ComObject] $Database,
+
+		[Parameter(Mandatory = $false)]
+		[switch] $Commit
 	)
 
-	# TODO Commit should only be called if the DB has been modified, try TablePersistent to check?
-	# $Database.GetType().InvokeMember("Commit", [System.Reflection.BindingFlags]::InvokeMethod, $null, $Database, $null)
-
-	[System.Runtime.Interopservices.Marshal]::ReleaseComObject($Database) | Out-Null
+	process {
+		try {
+			if ($Commit) {
+				Invoke-WindowsInstallerComMember -InputObject $Database -Name 'Commit' -MemberType Method | Out-Null
+			}
+		} finally {
+			[System.Runtime.InteropServices.Marshal]::ReleaseComObject($Database) | Out-Null
+		}
+	}
 }
-Export-ModuleMember -Function Close-WindowsInstallerDatabase

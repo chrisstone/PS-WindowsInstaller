@@ -3,13 +3,15 @@
    Creates a new Windows Installer COM object.
 
 .DESCRIPTION
-   The function New-WindowsInstallerObject creates a new Windows Installer COM object.
+   The function New-WindowsInstallerInstaller creates a new WindowsInstaller.Installer COM object.
+   Release it with Remove-WindowsInstallerObject when finished.
 
 .EXAMPLE
-   New-WindowsInstallerObject
+   $Installer = New-WindowsInstallerInstaller
 #>
 function New-WindowsInstallerInstaller {
 	[CmdletBinding(SupportsShouldProcess = $true)]
+	[OutputType([System.__ComObject])]
 	Param()
 
 	Process {
@@ -19,4 +21,3 @@ function New-WindowsInstallerInstaller {
 	}
 
 }
-Export-ModuleMember -Function New-WindowsInstallerInstaller

@@ -3,22 +3,36 @@
    Retrieves the UILevel of the Windows Installer
 
 .DESCRIPTION
-   The function Get-InstallerUILevel gets the UILevel of the Windows Installer.
+   The function Get-WindowsInstallerInstallerUILevel gets the UILevel of a Windows Installer object.
+   If no Installer is supplied, a new one is created (and released afterwards), which returns the default UI level.
+
+.PARAMETER Installer
+   An existing Windows Installer COM object. Accepts pipeline input. A caller-supplied object is never released.
 
 .EXAMPLE
-   Get-InstallerUILevel
+   Get-WindowsInstallerInstallerUILevel
+
+.EXAMPLE
+   $i | Get-WindowsInstallerInstallerUILevel
+
+.OUTPUTS
+   MSI.MsiUILevel
 #>
 function Get-WindowsInstallerInstallerUILevel {
 	[CmdletBinding()]
-	[OutputType([Int32])]
+	[OutputType([MSI.MsiUILevel])]
 	param (
-		[Parameter(Mandatory = $true, ValueFromPipeline = $true)]
-		[System.__ComObject]	$Installer
+		[Parameter(Mandatory = $false, ValueFromPipeline = $true)]
+		[System.__ComObject]	$Installer = (New-Object -ComObject WindowsInstaller.Installer)
 	)
 
-	Process {
-		return $Installer.GetType().InvokeMember('UILevel', [System.Reflection.BindingFlags]::GetProperty, $null, $Installer, $null)
+	process {
+		[MSI.MsiUILevel](Invoke-WindowsInstallerComMember -InputObject $Installer -Name 'UILevel' -MemberType GetProperty)
 	}
 
+	end {
+		if (-not $PSBoundParameters.ContainsKey('Installer')) {
+			[System.Runtime.InteropServices.Marshal]::ReleaseComObject($Installer) | Out-Null
+		}
+	}
 }
-Export-ModuleMember -Function Get-InstallerUILevel

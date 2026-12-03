@@ -3,33 +3,32 @@
    Configures a Windows Installer Product
 
 .DESCRIPTION
-   The function Invoke-ProductConfiguration configures a Windows Installer product using a given product code, install level and install state.
-   It utilizes a Windows Installer COM object for this purpose.
+   The function Set-WindowsInstallerInstallerProduct configures a Windows Installer product using a given product code,
+   install level and install state (Installer.ConfigureProduct). This changes installed software, so it supports -WhatIf.
+
+.PARAMETER ProductCode
+   The product code (GUID in braces) of the Windows Installer Product.
+
+.PARAMETER InstallState
+   The install state to configure the product to (MSI.MsiInstallState, range 1-5).
 
 .PARAMETER Installer
    A Windows Installer COM object. If not provided, the function will create a new one.
 
-.PARAMETER ProductCode
-   The product code of the Windows Installer Product.
-
 .PARAMETER InstallLevel
    The install level of the Windows Installer Product. Default value is 0.
 
-.PARAMETER InstallState
-   The install state of the Windows Installer Product.
+.EXAMPLE
+   Set-WindowsInstallerInstallerProduct -ProductCode "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}" -InstallState 3 -WhatIf
 
 .EXAMPLE
-   Invoke-ProductConfiguration -ProductCode "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}" -InstallState 2
-
-.EXAMPLE
-   "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}", 2 | Invoke-ProductConfiguration
-
+   "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}" | Set-WindowsInstallerInstallerProduct -InstallState 3
 #>
 function Set-WindowsInstallerInstallerProduct {
 	[CmdletBinding(SupportsShouldProcess = $true)]
 	param (
 		[Parameter(Mandatory = $true, ValueFromPipeline = $true)]
-		[ValidateNotNullOrEmpty()]
+		[ValidatePattern('^(\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\})$')]
 		[string]				$ProductCode,
 
 		[Parameter(Mandatory = $true)]
@@ -46,7 +45,7 @@ function Set-WindowsInstallerInstallerProduct {
 
 	Process {
 		if ($PSCmdlet.ShouldProcess("Product Code: $ProductCode", 'Configure product')) {
-			return $Installer.GetType().InvokeMember("ConfigureProduct", [System.Reflection.BindingFlags]::InvokeMethod, $null, $Installer, @($ProductCode, $InstallLevel, $InstallState))
+			return Invoke-WindowsInstallerComMember -InputObject $Installer -Name 'ConfigureProduct' -MemberType Method -ArgumentList @($ProductCode, $InstallLevel, $InstallState)
 		}
 	}
 
@@ -56,4 +55,3 @@ function Set-WindowsInstallerInstallerProduct {
 		}
 	}
 }
-Export-ModuleMember -Function Set-WindowsInstallerInstallerProduct
