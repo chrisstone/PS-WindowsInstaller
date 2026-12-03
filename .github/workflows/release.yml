@@ -5,31 +5,42 @@ on:
 
 name: Create Release & Publish
 
-jobs:
-  Release:
-    name: Create Release
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      - name: Create Release
-        uses: ncipollo/release-action@v1
+permissions:
+  contents: read
 
+jobs:
   Publish:
     name: PSAke Publish Task
     runs-on: windows-latest
     steps:
       - name: Check out repository code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Install Dependencies from PSGallery
         shell: pwsh
         run: |
-            Set-PSRepository PSGallery -InstallationPolicy Trusted
-            Install-Module Psake
-            Install-Module BuildHelpers
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module psake -RequiredVersion 4.9.0 -Scope CurrentUser -Force
+          Install-Module BuildHelpers -RequiredVersion 2.0.16 -Scope CurrentUser -Force
+          Install-Module Pester -RequiredVersion 5.6.1 -Scope CurrentUser -Force -SkipPublisherCheck
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.21.0 -Scope CurrentUser -Force
       - name: Invoke PSAke
         shell: pwsh
         env:
           NuGetApiKey: ${{ secrets.PS_GALLERY_KEY }}
-          GITHUB_RUNNUMBER: ${{ github.run_number }}
-        run: Invoke-psake -taskList 'Publish'
+        run: |
+          Invoke-psake -taskList 'Publish'
+          if (-not $psake.build_success) { exit 1 }
+
+  Release:
+    name: Create Release
+    needs: Publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Create Release
+        uses: ncipollo/release-action@v1

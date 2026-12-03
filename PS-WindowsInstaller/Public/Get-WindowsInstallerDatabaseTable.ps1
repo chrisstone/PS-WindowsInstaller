@@ -1,161 +1,109 @@
-$msiDatabaseSchema = @{
-	Upgrade      = @{
-		'UpgradeCode'    = 1
-		'VersionMin'     = 2
-		'VersionMax'     = 3
-		'Language'       = 4
-		'Attributes'     = 5
-		'Remove'         = 6
-		'ActionProperty' = 7
-	}
-	Property     = @{
-		'Property' = 1
-		'Value'    = 2
-	}
-	File         = @{
-		'File'       = 1
-		'Component_' = 2
-		'FileName'   = 3
-		'FileSize'   = 4
-		'Version'    = 5
-		'Language'   = 6
-		'Attributes' = 7
-		'Sequence'   = 8
-	}
-	Component    = @{
-		'Component'   = 1
-		'ComponentId' = 2
-		'Directory_'  = 3
-		'Attributes'  = 4
-		'Condition'   = 5
-		'KeyPath'     = 6
-	}
-	Feature      = @{
-		'Feature'        = 1
-		'Feature_Parent' = 2
-		'Title'          = 3
-		'Description'    = 4
-		'Display'        = 5
-		'Level'          = 6
-		'Directory_'     = 7
-		'Attributes'     = 8
-	}
-	Registry     = @{
-		'Registry'   = 1
-		'Root'       = 2
-		'Key'        = 3
-		'Name'       = 4
-		'Value'      = 5
-		'Component_' = 6
-	}
-	Shortcut     = @{
-		'Shortcut'    = 1
-		'Directory_'  = 2
-		'Name'        = 3
-		'Component_'  = 4
-		'Target'      = 5
-		'Arguments'   = 6
-		'Description' = 7
-		'Hotkey'      = 8
-		'Icon_'       = 9
-		'IconIndex'   = 10
-		'ShowCmd'     = 11
-		'WkDir'       = 12
-	}
-	CustomAction = @{
-		'Action' = 1
-		'Type'   = 2
-		'Source' = 3
-		'Target' = 4
-	}
-}
-
-
 <#
 .SYNOPSIS
 Fetches a table from a Windows Installer Database.
 
 .DESCRIPTION
 The Get-WindowsInstallerDatabaseTable function retrieves data from a specified table in a Windows Installer Database.
-It uses the OpenView and Fetch methods to get the data. The function can return the data as an array or as a hashtable.
+Column names are discovered from the table itself, so any table can be read. Rows are returned as hashtables
+(column name -> string value), or the whole table can be returned as a single hashtable mapping the first column
+to the second.
 
 .PARAMETER Database
-Specifies the Windows Installer Database COM object from which the table is retrieved. This parameter is mandatory.
+Specifies the Windows Installer Database COM object from which the table is retrieved.
 
 .PARAMETER TableName
-Specifies the name of the table to retrieve. This parameter is mandatory.
-
-.PARAMETER Schema
-Specifies the schema of the table. This is a hashtable that maps column names to their indices. If not provided, it defaults to $msiDatabaseSchema.$TableName.
+Specifies the name of the table to retrieve. Letters, digits, underscore and period only; it is quoted in the query.
 
 .PARAMETER AsHashtable
-If this switch is set, the function will return the data as a hashtable instead of an array. This parameter is optional.
+Returns a single hashtable mapping column 1 to column 2 (e.g. the Property table). Throws if the table has fewer than 2 columns.
 
 .PARAMETER Where
-This is a placeholder for a future feature to filter rows from the table. This parameter is optional.
+A raw MSI SQL condition appended as WHERE <expression>, e.g. "`Property`='ProductCode'". It is not escaped or validated; do not pass untrusted input.
 
 .EXAMPLE
 $Database = Open-WindowsInstallerDatabase -DatabasePath "C:\Path\To\Database.msi"
 Get-WindowsInstallerDatabaseTable -Database $Database -TableName "Property"
 
-This example retrieves the Property table from a specified Windows Installer Database.
+Retrieves the Property table as an array of hashtables.
 
+.EXAMPLE
+Get-WindowsInstallerDatabaseTable -Database $Database -TableName Property -AsHashtable -Where "`Property`='ProductCode'"
+
+Returns @{ ProductCode = '{...}' }.
+
+.NOTES
+The former -Schema parameter was removed; columns are now read from the view's column info.
 #>
 function Get-WindowsInstallerDatabaseTable {
-	[CmdletBinding(DefaultParameterSetName = 'AsArray')]
-	[OutputType([Array], ParameterSetName = 'AsArray')]
-	[OutputType([Hashtable], ParameterSetName = 'AsHashtable')]
+	[CmdletBinding()]
+	[OutputType([System.Collections.Hashtable])]
 	param (
 		[Parameter(Mandatory = $true)]
 		[System.__ComObject]	$Database,
 
 		[Parameter(Mandatory = $true)]
+		[ValidatePattern('^[A-Za-z_][A-Za-z0-9_.]*$')]
 		[string]				$TableName,
 
-		[Parameter(Mandatory = $false,
-			ParameterSetName = 'AsArray')]
-		[Hashtable]				$Schema = $msiDatabaseSchema.$TableName,
-
-		[Parameter(Mandatory = $false,
-			ParameterSetName = 'AsHashtable')]
+		[Parameter(Mandatory = $false)]
 		[switch]				$AsHashtable,
 
 		[Parameter(Mandatory = $false)]
-		[string]				$Where # TODO Implement Where
+		[string]				$Where
 	)
 
-	begin {
-		$View = $Database.GetType().InvokeMember("OpenView", [System.Reflection.BindingFlags]::InvokeMethod, $null, $Database, "SELECT * FROM $TableName")
-		$View.GetType().InvokeMember("Execute", [System.Reflection.BindingFlags]::InvokeMethod, $null, $View, $null) | Out-Null
-		if ($AsHashtable) {
-			$Results = @{}
-		} else {
-			$Results = @()
-		}
+	$Query = 'SELECT * FROM `' + $TableName + '`'
+	if (-not [string]::IsNullOrWhiteSpace($Where)) {
+		$Query += " WHERE $Where"
 	}
 
-	process {
-		while ($null -ne ($Row = $View.GetType().InvokeMember("Fetch", [System.Reflection.BindingFlags]::InvokeMethod, $null, $View, $null))) {
-			if ($AsHashtable) {
-				$Key = $View.GetType().InvokeMember("StringData", [System.Reflection.BindingFlags]::GetProperty, $null, $Row, 1)
-				$Val = $View.GetType().InvokeMember("StringData", [System.Reflection.BindingFlags]::GetProperty, $null, $Row, 2)
-				$Results[$Key] = $Val
-			} else {
-				$RowData = @{}
-				foreach ($ColumnName in $Schema.Keys) {
-					$RowData[$ColumnName] = $View.GetType().InvokeMember("StringData", [System.Reflection.BindingFlags]::GetProperty, $null, $Row, $Schema[$ColumnName])
+	$View = $null
+	$Rows = [System.Collections.Generic.List[hashtable]]::new()
+	$Map = @{}
+	try {
+		$View = Invoke-WindowsInstallerComMember -InputObject $Database -Name 'OpenView' -MemberType Method -ArgumentList @($Query)
+		Invoke-WindowsInstallerComMember -InputObject $View -Name 'Execute' -MemberType Method | Out-Null
+
+		$Names = [System.Collections.Generic.List[string]]::new()
+		$Info = Invoke-WindowsInstallerComMember -InputObject $View -Name 'ColumnInfo' -MemberType GetProperty -ArgumentList @(0)
+		try {
+			$Count = [int](Invoke-WindowsInstallerComMember -InputObject $Info -Name 'FieldCount' -MemberType GetProperty)
+			for ($i = 1; $i -le $Count; $i++) {
+				$Names.Add([string](Invoke-WindowsInstallerComMember -InputObject $Info -Name 'StringData' -MemberType GetProperty -ArgumentList @($i)))
+			}
+		} finally {
+			[System.Runtime.InteropServices.Marshal]::ReleaseComObject($Info) | Out-Null
+		}
+
+		if ($AsHashtable -and $Names.Count -lt 2) {
+			throw "Table '$TableName' has fewer than 2 columns; -AsHashtable requires at least 2."
+		}
+
+		while ($null -ne ($Row = Invoke-WindowsInstallerComMember -InputObject $View -Name 'Fetch' -MemberType Method)) {
+			try {
+				if ($AsHashtable) {
+					$Key = [string](Invoke-WindowsInstallerComMember -InputObject $Row -Name 'StringData' -MemberType GetProperty -ArgumentList @(1))
+					$Map[$Key] = [string](Invoke-WindowsInstallerComMember -InputObject $Row -Name 'StringData' -MemberType GetProperty -ArgumentList @(2))
+				} else {
+					$RowData = @{}
+					for ($i = 1; $i -le $Names.Count; $i++) {
+						$RowData[$Names[$i - 1]] = Invoke-WindowsInstallerComMember -InputObject $Row -Name 'StringData' -MemberType GetProperty -ArgumentList @($i)
+					}
+					$Rows.Add($RowData)
 				}
-				$Results += $RowData
+			} finally {
+				[System.Runtime.InteropServices.Marshal]::ReleaseComObject($Row) | Out-Null
 			}
 		}
+	} finally {
+		if ($null -ne $View) {
+			try { Invoke-WindowsInstallerComMember -InputObject $View -Name 'Close' -MemberType Method | Out-Null } catch { Write-Verbose "View close failed: $_" }
+			[System.Runtime.InteropServices.Marshal]::ReleaseComObject($View) | Out-Null
+		}
 	}
 
-	end {
-		$View.GetType().InvokeMember("Close", [System.Reflection.BindingFlags]::InvokeMethod, $null, $View, $null) | Out-Null
-		[System.Runtime.Interopservices.Marshal]::ReleaseComObject($View) | Out-Null
-
-		return $Results
+	if ($AsHashtable) {
+		return $Map
 	}
-
+	$Rows.ToArray()
 }
-Export-ModuleMember -Function Get-WindowsInstallerDatabaseTable

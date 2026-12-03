@@ -2,6 +2,10 @@
 .SYNOPSIS
 This function retrieves information for a given product installed by the Windows Installer.
 
+.DESCRIPTION
+Reads Installer.ProductInfo for each requested property and returns a hashtable. Properties the product
+does not have are reported with Write-Verbose and stored as $null.
+
 .PARAMETER ProductCode
 The ProductCode of the product to get information for.
 
@@ -12,10 +16,10 @@ The properties of the product to retrieve. Defaults to a predefined list of comm
 An optional WindowsInstaller.Installer COM object. If not provided, the function creates a new one.
 
 .EXAMPLE
-PS C:\> Get-WindowsInstallerInstallerProductInfo -ProductCode '{ABCDEFGHIJK-1234-5678-90AB-CDEF12345678}'
+PS C:\> Get-WindowsInstallerInstallerProductInfo -ProductCode '{ABCDEF01-1234-5678-90AB-CDEF12345678}'
 
 .EXAMPLE
-PS C:\> '{ABCDEFGHIJK-1234-5678-90AB-CDEF12345678}', '{BCDEFGHIJKL-2345-6789-01BC-DEF23456789A}' | Get-WindowsInstallerInstallerProductInfo
+PS C:\> '{ABCDEF01-1234-5678-90AB-CDEF12345678}', '{BCDEF012-2345-6789-01BC-DEF23456789A}' | Get-WindowsInstallerInstallerProductInfo
 
 #>
 function Get-WindowsInstallerInstallerProductInfo {
@@ -43,9 +47,10 @@ function Get-WindowsInstallerInstallerProductInfo {
 
 		foreach ($Property in $Properties) {
 			Try {
-				$Return[$Property] = $Installer.GetType().InvokeMember('ProductInfo', [System.Reflection.BindingFlags]::GetProperty, $null, $Installer, @($ProductCode, $Property))
+				$Return[$Property] = Invoke-WindowsInstallerComMember -InputObject $Installer -Name 'ProductInfo' -MemberType GetProperty -ArgumentList @($ProductCode, $Property)
 			} Catch {
-				Write-Warning ('Property not found: {0}' -f $Property)
+				Write-Verbose ('Property not found: {0}' -f $Property)
+				$Return[$Property] = $null
 			}
 		}
 
@@ -58,4 +63,3 @@ function Get-WindowsInstallerInstallerProductInfo {
 		}
 	}
 }
-Export-ModuleMember -Function Get-WindowsInstallerInstallerProductInfo

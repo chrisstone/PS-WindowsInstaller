@@ -1,6 +1,11 @@
+# Types cannot be unloaded from a session; skip if a previous import already compiled them.
+if ('MSI.MsiSignatureOption' -as [type]) { return }
+
 Add-Type -TypeDefinition @'
 namespace MSI {
 
+// [Flags] so that a base level can be combined with HideCancel/ProgressOnly/EndDialog (e.g. Basic|HideCancel = 35)
+[System.Flags]
 public
 enum MsiUILevel {
   msiUILevelNoChange = 0,
@@ -176,6 +181,8 @@ enum MsiCostTree {
   msiCostTreeParents = 2
 };
 
+// [Flags] so that modes can be combined, e.g. 'omus' = FileOlderVersion|MachineData|UserData|Shortcut
+[System.Flags]
 public
 enum MsiReinstallMode {
   msiReinstallModeFileMissing = 2,

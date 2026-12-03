@@ -40,3 +40,6 @@ $BadProducts.ProductCode |%{
 	Set-WindowsInstallerInstallerProduct -ProductCode $_ -InstallState msiInstallStateAbsent -Installer $Installer
 }
 ```
+## AI Usage Disclosure
+
+This project utilizes AI coding assistants for code generation and debugging. All AI-generated code has been reviewed, tested, and validated by human maintainers.

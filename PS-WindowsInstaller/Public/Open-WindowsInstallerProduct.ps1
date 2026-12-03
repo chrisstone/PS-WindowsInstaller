@@ -3,16 +3,19 @@
    Opens a Windows Installer product
 
 .DESCRIPTION
-   The function Open-WindowsInstallerProduct opens a Windows Installer product.
+   The function Open-WindowsInstallerProduct opens an installed Windows Installer product and returns a Session object.
 
 .PARAMETER ProductCode
-   The Product Code of the Windows Installer product.
+   The Product Code (GUID in braces) of the Windows Installer product.
+
+.PARAMETER Installer
+   A Windows Installer COM object. If not provided, a new one is created.
 
 .OUTPUTS
 	WindowsInstaller.Session object
 
 .EXAMPLE
-   $Session = Open-WindowsInstallerProduct -ProductCode "Product Code Here"
+   $Session = Open-WindowsInstallerProduct -ProductCode "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}"
 #>
 function Open-WindowsInstallerProduct {
 	[CmdletBinding()]
@@ -26,7 +29,7 @@ function Open-WindowsInstallerProduct {
 	)
 
 	Process {
-		return $Installer.GetType().InvokeMember('OpenProduct', [System.Reflection.BindingFlags]::InvokeMethod, $null, $Installer, $ProductCode)
+		return Invoke-WindowsInstallerComMember -InputObject $Installer -Name 'OpenProduct' -MemberType Method -ArgumentList @($ProductCode)
 	}
 
 	End {
@@ -35,4 +38,3 @@ function Open-WindowsInstallerProduct {
 		}
 	}
 }
-Export-ModuleMember -Function Open-WindowsInstallerProduct

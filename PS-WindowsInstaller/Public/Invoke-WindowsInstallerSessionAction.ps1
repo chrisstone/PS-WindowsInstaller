@@ -4,6 +4,8 @@
 
 .DESCRIPTION
    The function Invoke-WindowsInstallerSessionAction calls the DoAction method on a given Windows Installer Session.
+   The Session is owned by the caller and is NOT released; use Remove-WindowsInstallerObject when finished with it.
+   INSTALL changes the system, so the function supports -WhatIf and -Confirm.
 
 .PARAMETER Session
    The Windows Installer Session COM object.
@@ -15,14 +17,14 @@
    Invoke-WindowsInstallerSessionAction -Session $Session -Action "INSTALL"
 
 .OUTPUTS
-	[MSI.MsiMessageStatus] MsiMessageStatus
+   MSI.MsiDoActionStatus
 
 .NOTES
-	1 = Success, 3 = Failure typically
+   Success is msiDoActionStatusSuccess (1); failure is msiDoActionStatusFailure (3).
 #>
 function Invoke-WindowsInstallerSessionAction {
-	[CmdletBinding()]
-	[OutputType([MSI.MsiMessageStatus])]
+	[CmdletBinding(SupportsShouldProcess = $true)]
+	[OutputType([MSI.MsiDoActionStatus])]
 	param (
 		[Parameter(Mandatory = $true, ValueFromPipeline = $true)]
 		[System.__ComObject] $Session,
@@ -32,12 +34,9 @@ function Invoke-WindowsInstallerSessionAction {
 		[string] $Action
 	)
 
-	Process {
-		return $Session.GetType().InvokeMember('DoAction', [System.Reflection.BindingFlags]::InvokeMethod, $null, $Session, $Action)
-	}
-
-	End {
-		[System.Runtime.Interopservices.Marshal]::ReleaseComObject($Session) | Out-Null
+	process {
+		if ($PSCmdlet.ShouldProcess('Windows Installer session', "Run action $Action")) {
+			[MSI.MsiDoActionStatus](Invoke-WindowsInstallerComMember -InputObject $Session -Name 'DoAction' -MemberType Method -ArgumentList @($Action))
+		}
 	}
 }
-Export-ModuleMember -Function Invoke-WindowsInstallerSessionAction

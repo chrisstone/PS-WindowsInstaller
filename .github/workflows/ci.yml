@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  Test:
+    name: Test (${{ matrix.shell }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [pwsh, powershell]
+    # Step-level 'shell' cannot use the matrix context; job-level defaults can.
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install Dependencies from PSGallery
+        run: |
+          # Only Windows PowerShell's PowerShellGet needs the NuGet provider; in pwsh 7 this errors.
+          if ($PSVersionTable.PSEdition -eq 'Desktop') {
+            Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser | Out-Null
+          }
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module psake -RequiredVersion 4.9.0 -Scope CurrentUser -Force -SkipPublisherCheck
+          Install-Module BuildHelpers -RequiredVersion 2.0.16 -Scope CurrentUser -Force -SkipPublisherCheck
+          Install-Module Pester -RequiredVersion 5.6.1 -Scope CurrentUser -Force -SkipPublisherCheck
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.21.0 -Scope CurrentUser -Force -SkipPublisherCheck
+      - name: Invoke psake Test
+        run: |
+          Invoke-psake -taskList Test
+          if (-not $psake.build_success) { exit 1 }
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.shell }}
+          path: Output/TestResults.xml
+          if-no-files-found: ignore
