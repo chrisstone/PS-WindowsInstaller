@@ -29,7 +29,10 @@ jobs:
           fetch-depth: 0
       - name: Install Dependencies from PSGallery
         run: |
-          Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser | Out-Null
+          # Only Windows PowerShell's PowerShellGet needs the NuGet provider; in pwsh 7 this errors.
+          if ($PSVersionTable.PSEdition -eq 'Desktop') {
+            Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser | Out-Null
+          }
           Set-PSRepository PSGallery -InstallationPolicy Trusted
           Install-Module psake -RequiredVersion 4.9.0 -Scope CurrentUser -Force -SkipPublisherCheck
           Install-Module BuildHelpers -RequiredVersion 2.0.16 -Scope CurrentUser -Force -SkipPublisherCheck
