@@ -22,7 +22,7 @@ function Test-WindowsInstallerPendingReboot {
 	[OutputType([System.Boolean])]
 	param()
 
-	$Pending = Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name 'PendingFileRenameOperations' -ErrorAction SilentlyContinue
+	$Pending = Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name 'PendingFileRenameOperations' -ErrorAction Ignore
 	if ($Pending -and @($Pending.PendingFileRenameOperations | Where-Object { $_ }).Count -gt 0) {
 		Write-Verbose 'PendingFileRenameOperations is set.'
 		return $true
@@ -33,7 +33,7 @@ function Test-WindowsInstallerPendingReboot {
 		return $true
 	}
 
-	$Volatile = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Updates' -Name 'UpdateExeVolatile' -ErrorAction SilentlyContinue
+	$Volatile = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Updates' -Name 'UpdateExeVolatile' -ErrorAction Ignore
 	if ($Volatile -and $null -ne $Volatile.UpdateExeVolatile -and $Volatile.UpdateExeVolatile -ne 0) {
 		Write-Verbose 'UpdateExeVolatile is non-zero.'
 		return $true
