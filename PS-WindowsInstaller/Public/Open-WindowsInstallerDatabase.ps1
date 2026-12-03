@@ -44,11 +44,13 @@ function Open-WindowsInstallerDatabase {
 	)
 
 	Process {
+		# COM resolves relative paths against the process working directory, not $PWD; pass a full path.
+		$FullPath = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($DatabasePath)
 		$IsCreate = ($OpenMode -eq [MSI.MsiOpenDatabaseMode]::msiOpenDatabaseModeCreate) -or ($OpenMode -eq [MSI.MsiOpenDatabaseMode]::msiOpenDatabaseModeCreateDirect)
-		if (-not $IsCreate -and -not (Test-Path -LiteralPath $DatabasePath -PathType Leaf)) {
+		if (-not $IsCreate -and -not (Test-Path -LiteralPath $FullPath -PathType Leaf)) {
 			throw "Database not found: '$DatabasePath'"
 		}
-		return Invoke-WindowsInstallerComMember -InputObject $Installer -Name 'OpenDatabase' -MemberType Method -ArgumentList @($DatabasePath, $OpenMode)
+		return Invoke-WindowsInstallerComMember -InputObject $Installer -Name 'OpenDatabase' -MemberType Method -ArgumentList @($FullPath, $OpenMode)
 	}
 
 	End {

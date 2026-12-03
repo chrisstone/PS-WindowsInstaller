@@ -32,7 +32,9 @@ function Open-WindowsInstallerPackage {
 	)
 
 	Process {
-		return Invoke-WindowsInstallerComMember -InputObject $Installer -Name 'OpenPackage' -MemberType Method -ArgumentList @($PackagePath)
+		# COM resolves relative paths against the process working directory, not $PWD; pass a full path.
+		$FullPath = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($PackagePath)
+		return Invoke-WindowsInstallerComMember -InputObject $Installer -Name 'OpenPackage' -MemberType Method -ArgumentList @($FullPath)
 	}
 
 	End {

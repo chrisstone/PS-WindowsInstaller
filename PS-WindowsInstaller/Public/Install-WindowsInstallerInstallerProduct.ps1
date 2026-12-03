@@ -49,8 +49,10 @@ function Install-WindowsInstallerInstallerProduct {
 			$CommandLine = (@($PropertyValues) -join ' ')
 		}
 
-		if ($PSCmdlet.ShouldProcess($PackagePath, 'Install product')) {
-			Invoke-WindowsInstallerComMember -InputObject $Installer -Name 'InstallProduct' -MemberType Method -ArgumentList @($PackagePath, $CommandLine)
+		# COM resolves relative paths against the process working directory, not $PWD; pass a full path.
+		$FullPath = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($PackagePath)
+		if ($PSCmdlet.ShouldProcess($FullPath, 'Install product')) {
+			Invoke-WindowsInstallerComMember -InputObject $Installer -Name 'InstallProduct' -MemberType Method -ArgumentList @($FullPath, $CommandLine)
 		}
 	}
 

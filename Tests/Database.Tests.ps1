@@ -85,6 +85,32 @@ Describe 'Open-WindowsInstallerDatabase' {
 		}
 	}
 
+	It 'resolves a relative path against $PWD, not the process working directory' {
+		# Process cwd stays where it is; only the PowerShell location moves to the fixture dir.
+		Push-Location -LiteralPath $script:Dir
+		try {
+			[Environment]::CurrentDirectory | Should -Not -Be $script:Dir
+			$Db = Open-WindowsInstallerDatabase -DatabasePath '.\open.msi' -Installer $script:Installer
+			$Db | Should -Not -BeNullOrEmpty
+			Close-WindowsInstallerDatabase -Database $Db
+		} finally {
+			Pop-Location
+		}
+	}
+
+	It 'passes a full path to COM for a relative path' {
+		Mock -ModuleName PS-WindowsInstaller Invoke-WindowsInstallerComMember { $null }
+		Push-Location -LiteralPath $script:Dir
+		try {
+			Open-WindowsInstallerDatabase -DatabasePath '.\open.msi' -Installer $script:Installer
+		} finally {
+			Pop-Location
+		}
+		Should -Invoke -ModuleName PS-WindowsInstaller Invoke-WindowsInstallerComMember -Times 1 -Exactly -ParameterFilter {
+			[System.IO.Path]::IsPathRooted($ArgumentList[0]) -and $ArgumentList[0] -eq $script:Msi
+		}
+	}
+
 	It 'rejects an undefined OpenMode' {
 		{ Open-WindowsInstallerDatabase -DatabasePath $script:Msi -Installer $script:Installer -OpenMode 'bogus' } | Should -Throw
 	}
